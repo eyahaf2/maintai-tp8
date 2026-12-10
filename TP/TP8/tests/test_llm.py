@@ -95,3 +95,20 @@ def test_l_adresse_d_ollama_vient_de_l_environnement(monkeypatch):
     monkeypatch.setattr(llm.httpx, "post", lambda url, json, timeout: vu.setdefault("url", url) and Reponse())
     llm.ollama("consigne")
     assert vu["url"] == "http://192.168.1.20:11434/api/chat"
+
+
+# --- Exercice 2 : nettoyer() ---
+
+def test_nettoyer_enleve_les_backticks_json():
+    assert llm.nettoyer("```json\n" + VALIDE + "\n```") == VALIDE
+
+
+def test_nettoyer_laisse_un_json_propre_tel_quel():
+    assert llm.nettoyer(VALIDE) == VALIDE
+
+
+def test_une_reponse_entouree_de_backticks_devient_valide_apres_nettoyage():
+    brut = "```json\n" + VALIDE + "\n```"
+    with pytest.raises(ValueError):
+        Incident.model_validate_json(brut)                      # avant : refusée
+    assert Incident.model_validate_json(llm.nettoyer(brut)).machine == "presse 3"

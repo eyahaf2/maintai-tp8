@@ -3,6 +3,7 @@
 Usage : python -m maintai.llm "la presse 3 chauffe, 85 °C, et vibre fort depuis ce matin"
 """
 import json
+import re
 import sys
 from collections.abc import Callable
 from typing import Literal
@@ -23,6 +24,13 @@ class Incident(BaseModel):
     symptome: Literal["surchauffe", "vibration", "bruit", "fuite", "arret", "autre"]
     urgence: int = Field(ge=1, le=3)
     temperature_c: float | None = Field(default=None, ge=-20, le=150)
+
+
+def nettoyer(brut: str) -> str:
+    """Enlève les ```json ... ``` dont le modèle entoure parfois son JSON."""
+    texte = brut.strip()
+    m = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", texte, flags=re.DOTALL)
+    return m.group(1) if m else texte
 
 
 def ollama(consigne: str, schema: dict | None = None) -> str:
