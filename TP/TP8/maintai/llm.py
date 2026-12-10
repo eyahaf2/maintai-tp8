@@ -3,12 +3,13 @@
 Usage : python -m maintai.llm "la presse 3 chauffe, 85 °C, et vibre fort depuis ce matin"
 """
 import json
+import re
 import sys
 from collections.abc import Callable
-from typing import Literal  # noqa: F401  (sprint 1)
+from typing import Literal
 
 import httpx
-from pydantic import BaseModel, Field, ValidationError  # noqa: F401  (sprint 1)
+from pydantic import BaseModel, Field, ValidationError
 
 from maintai.config import get_settings
 
@@ -20,10 +21,16 @@ class Incident(BaseModel):
     """Le formulaire que le LLM doit remplir."""
 
     machine: str
-    # TODO sprint 1 : trois champs, avec leurs règles (voir le polycopié)
-    #   symptome      : une seule des valeurs surchauffe, vibration, bruit, fuite, arret, autre (Literal)
-    #   urgence       : un entier de 1 à 3 (Field)
-    #   temperature_c : un nombre entre -20 et 150, ou absent (None par défaut)
+    symptome: Literal["surchauffe", "vibration", "bruit", "fuite", "arret", "autre"]
+    urgence: int = Field(ge=1, le=3)
+    temperature_c: float | None = Field(default=None, ge=-20, le=150)
+
+
+def nettoyer(brut: str) -> str:
+    """Enlève les ```json ... ``` dont le modèle entoure parfois son JSON."""
+    texte = brut.strip()
+    m = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", texte, flags=re.DOTALL)
+    return m.group(1) if m else texte
 
 
 def ollama(consigne: str, schema: dict | None = None) -> str:
@@ -53,12 +60,18 @@ def extraire_incident(message: str, llm: LLM) -> Incident:
         "Extrais l'incident de ce message de technicien. Réponds uniquement en JSON "
         f"avec les champs machine, symptome, urgence (1 à 3), temperature_c.\n\n{message}"
     )
-    # TODO sprint 1 : au plus deux essais.
-    #   1. envoyer la consigne au LLM : brut = llm(consigne)
-    #   2. lire ET vérifier la réponse : Incident.model_validate_json(brut) ; si elle passe, la rendre
-    #   3. si Pydantic lève ValidationError : ajouter l'erreur à la consigne, et recommencer une fois
-    #   après deux échecs : raise ValueError("Le LLM n'a pas produit de JSON valide")
-    raise NotImplementedError("extraire_incident : à écrire au sprint 1")
+    erreur = None
+    for _ in range(2):                                     # au plus deux essais
+        if erreur is None:
+            texte = consigne
+        else:                                              # 2e essai : on montre l'erreur au modèle
+            texte = f"{consigne}\n\nRéponse invalide : {erreur}\nCorrigez-la et répondez uniquement en JSON."
+        brut = llm(texte)                                  # 1. envoyer la consigne
+        try:
+            return Incident.model_validate_json(brut)      # 2. lire ET vérifier
+        except ValidationError as e:                       # 3. garder l'erreur pour le 2e essai
+            erreur = str(e)
+    raise ValueError("Le LLM n'a pas produit de JSON valide")
 
 
 def main(argv: list[str] | None = None) -> int:
